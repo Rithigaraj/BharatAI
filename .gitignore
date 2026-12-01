@@ -8,3 +8,10 @@ bharat-ai/backend/data/
 *.log
 .DS_Store
 Thumbs.db
+.env
+.env.*
+*.pem
+*.key
+*.p12
+secrets.*
+credentials*.json
