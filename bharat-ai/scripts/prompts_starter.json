@@ -1,0 +1,17 @@
+[
+  {"id": "en-1", "lang": "English", "prompt": "Explain what a variable is in programming, in simple words."},
+  {"id": "ta-1", "lang": "Tamil", "prompt": "நிரலாக்கத்தில் மாறி (variable) என்றால் என்ன? எளிய வார்த்தைகளில் விளக்குங்கள்."},
+  {"id": "hi-1", "lang": "Hindi", "prompt": "प्रोग्रामिंग में वेरिएबल क्या होता है? आसान शब्दों में समझाइए।"},
+  {"id": "te-1", "lang": "Telugu", "prompt": "ప్రోగ్రామింగ్‌లో వేరియబుల్ అంటే ఏమిటి? సులభమైన మాటల్లో వివరించండి."},
+  {"id": "kn-1", "lang": "Kannada", "prompt": "ಪ್ರೋಗ್ರಾಮಿಂಗ್‌ನಲ್ಲಿ ವೇರಿಯಬಲ್ ಎಂದರೇನು? ಸರಳ ಪದಗಳಲ್ಲಿ ವಿವರಿಸಿ."},
+  {"id": "ml-1", "lang": "Malayalam", "prompt": "പ്രോഗ്രാമിംഗിൽ വേരിയബിൾ എന്നാൽ എന്താണ്? ലളിതമായി വിശദീകരിക്കൂ."},
+  {"id": "bn-1", "lang": "Bengali", "prompt": "প্রোগ্রামিংয়ে ভ্যারিয়েবল কী? সহজ ভাষায় বুঝিয়ে বলুন।"},
+  {"id": "mr-1", "lang": "Marathi", "prompt": "प्रोग्रामिंगमध्ये व्हेरिएबल म्हणजे काय? सोप्या शब्दांत समजावून सांगा."},
+  {"id": "gu-1", "lang": "Gujarati", "prompt": "પ્રોગ્રામિંગમાં વેરિયેબલ એટલે શું? સરળ શબ્દોમાં સમજાવો."},
+  {"id": "pa-1", "lang": "Punjabi", "prompt": "ਪ੍ਰੋਗਰਾਮਿੰਗ ਵਿੱਚ ਵੇਰੀਏਬਲ ਕੀ ਹੁੰਦਾ ਹੈ? ਸੌਖੇ ਸ਼ਬਦਾਂ ਵਿੱਚ ਸਮਝਾਓ।"},
+  {"id": "or-1", "lang": "Odia", "prompt": "ପ୍ରୋଗ୍ରାମିଂରେ ଭେରିଏବଲ୍ କ'ଣ? ସରଳ ଶବ୍ଦରେ ବୁଝାନ୍ତୁ।"},
+  {"id": "as-1", "lang": "Assamese", "prompt": "প্ৰগ্ৰামিঙত ভেৰিয়েবল মানে কি? সহজ ভাষাত বুজাই দিয়ক।"},
+  {"id": "thg-1", "lang": "Thanglish", "prompt": "Enakku Python kathukanum."},
+  {"id": "thg-2", "lang": "Thanglish", "prompt": "Indha code work aagala."},
+  {"id": "hng-1", "lang": "Hinglish", "prompt": "Mujhe Python seekhni hai, kahan se start karun?"}
+]

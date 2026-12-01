@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-01 09:43",
+  "n": 141,
+  "fasttext_used": false,
+  "native_script_lid_pct": 100.0,
+  "shared_script_pct": 100.0,
+  "romanized_pct": 100.0,
+  "english_pct": 100.0,
+  "per_language": {
+    "Assamese": {
+      "pct": 100.0,
+      "n": 10
+    },
+    "Bengali": {
+      "pct": 100.0,
+      "n": 10
+    },
+    "English": {
+      "pct": 100.0,
+      "n": 16
+    },
+    "Gujarati": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Hindi": {
+      "pct": 100.0,
+      "n": 10
+    },
+    "Hinglish": {
+      "pct": 100.0,
+      "n": 12
+    },
+    "Kannada": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Kannada-roman": {
+      "pct": 100.0,
+      "n": 5
+    },
+    "Malayalam": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Malayalam-roman": {
+      "pct": 100.0,
+      "n": 5
+    },
+    "Marathi": {
+      "pct": 100.0,
+      "n": 10
+    },
+    "Odia": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Punjabi": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Tamil": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Telugu": {
+      "pct": 100.0,
+      "n": 6
+    },
+    "Telugu-roman": {
+      "pct": 100.0,
+      "n": 5
+    },
+    "Thanglish": {
+      "pct": 100.0,
+      "n": 16
+    }
+  },
+  "pass_native_98": true,
+  "pass_shared_95": true
+}
