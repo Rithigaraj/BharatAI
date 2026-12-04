@@ -88,6 +88,40 @@ def dense_search(s: Settings, model: str, query: str, limit: int, doc_ids: list[
     return [(int(ids[i]), float(sims[i])) for i in top]
 
 
+def _missing_vectors(model: str, doc_ids: list[int] | None) -> int:
+    con = get_db()
+    q = ("SELECT COUNT(*) FROM chunks c WHERE NOT EXISTS (SELECT 1 FROM chunk_vectors v WHERE v.chunk_id=c.id "
+         "AND v.model=?)")
+    args: list = [model]
+    if doc_ids:
+        q += f" AND c.document_id IN ({','.join('?' * len(doc_ids))})"
+        args += list(doc_ids)
+    return con.execute(q, args).fetchone()[0]
+
+
+def _usable_model(s: Settings, model: str, doc_ids: list[int] | None, notes: list[str]) -> str | None:
+    """A document that was added before an embedding model was installed has no vectors for it. Fill the gap now
+    (small documents) or fall back to the built-in embedder, so search never silently degrades to keywords only."""
+    try:
+        missing = _missing_vectors(model, doc_ids)
+        if missing == 0:
+            return model
+        if missing <= 300:
+            embeddings.embed_missing(s, model)
+            return model
+        notes.append(f"{missing} passages have no '{model}' vectors yet; using built-in matching meanwhile")
+    except embeddings.EmbeddingError as e:
+        notes.append(f"embedding model unavailable: {e}")
+    if model != embeddings.HASH_MODEL:
+        try:
+            if _missing_vectors(embeddings.HASH_MODEL, doc_ids):
+                embeddings.embed_missing(s, embeddings.HASH_MODEL)
+            return embeddings.HASH_MODEL
+        except Exception:
+            return None
+    return None
+
+
 def rrf_fuse(rankings: list[list[int]], k: int = RRF_K) -> dict[int, float]:
     scores: dict[int, float] = {}
     for ranking in rankings:
@@ -114,6 +148,8 @@ def search(s: Settings, queries: list[str] | str, *, top_k: int | None = None, d
     cand = s.rag_candidates
     model = embeddings.resolve_model(s) if mode in ("hybrid", "dense") else None
     notes: list[str] = []
+    if model is not None:
+        model = _usable_model(s, model, doc_ids, notes)
     rankings: list[list[int]] = []
     bm25_best: dict[int, tuple[int, float]] = {}
     dense_best: dict[int, tuple[int, float]] = {}

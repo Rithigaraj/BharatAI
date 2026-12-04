@@ -4,7 +4,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const API = ""; // same origin: the backend serves this page
 const LANGS = [["auto","Same as me"],["en","English"],["ta","Tamil"],["hi","Hindi"],["te","Telugu"],["kn","Kannada"],["ml","Malayalam"],
   ["bn","Bengali"],["mr","Marathi"],["gu","Gujarati"],["pa","Punjabi"],["or","Odia"],["as","Assamese"]];
-const state = { convs: [], cid: null, busy: false, abort: null, polling: null, sources: {} };
+const state = { docs: [], convs: [], cid: null, busy: false, abort: null, polling: null, sources: {} };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path, opts = {}) {
@@ -38,7 +38,7 @@ async function loadConvs() {
   document.querySelectorAll(".conv").forEach(e => e.onclick = () => openConv(e.dataset.id));
 }
 async function newConv() {
-  const c = await api("/conversations", { method: "POST", body: { title: "New chat", kb_enabled: $("#chkKb").checked } });
+  const c = await api("/conversations", { method: "POST", body: { title: "New chat", kb_enabled: true } });
   await loadConvs(); await openConv(c.id); showView("chat"); $("#input").focus();
 }
 async function openConv(id) {
@@ -47,7 +47,6 @@ async function openConv(id) {
   $("#convTitle").value = c.title === "New chat" ? "" : c.title;
   $("#selLang").value = c.response_language || "auto";
   $("#selScript").value = c.script_preference || "auto";
-  $("#chkKb").checked = !!c.kb_enabled;
   $("#messages").innerHTML = "";
   for (const m of c.messages) {
     if (m.role === "system") continue;
@@ -110,9 +109,10 @@ async function send(regenerate = false) {
   if (state.busy) return;
   const text = $("#input").value.trim();
   if (!regenerate && !text) return;
-  if (!state.cid) { const c = await api("/conversations", { method: "POST", body: { kb_enabled: $("#chkKb").checked } }); state.cid = c.id; await loadConvs(); }
+  if (!state.cid) { const c = await api("/conversations", { method: "POST", body: { kb_enabled: true } }); state.cid = c.id; await loadConvs(); }
+  if (!state.docs.length) { showEmpty(); addNote(addMsg("assistant", "Please upload a document first. I only answer from your documents.", null), "Use '+ Add document' above, or the Documents tab.", false); return; }
+  if (state.docs.some(d => d.status === "processing") && !state.docs.some(d => d.status === "ready")) { alert("Your document is still being read. Please wait a moment."); return; }
   setBusy(true);
-  if ($("#chkKb").checked && !$("#selDoc").value) { alert("Please select a document first (or upload one in the Knowledge base tab)."); return; }
   if (regenerate) { const last = [...document.querySelectorAll(".msg")].pop(); if (last && last.classList.contains("assistant")) last.remove(); }
   else { addMsg("user", text); $("#input").value = ""; }
   const el = addMsg("assistant", "", null); el.querySelector(".body").innerHTML = '<span class="muted">...</span>';
@@ -121,7 +121,7 @@ async function send(regenerate = false) {
   state.abort = new AbortController();
   try {
     const r = await fetch(`/conversations/${state.cid}/chat`, { method: "POST", signal: state.abort.signal, headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({ message: text, regenerate, use_kb: $("#chkKb").checked,
+      body: JSON.stringify({ message: text, regenerate, use_kb: true,
         doc_ids: $("#selDoc").value ? [Number($("#selDoc").value)] : null,
         response_language: lang === "auto" ? null : lang, script_preference: script === "auto" ? null : script }) });
     if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(m); }
@@ -136,7 +136,7 @@ async function send(regenerate = false) {
         if (ev.type === "route") { route = ev; addMeta(el, route); }
         else if (ev.type === "sources") { sources = ev.sources; el._sources = sources; renderSources(el, sources); }
         else if (ev.type === "token") { acc += ev.text; el.querySelector(".body").innerHTML = renderText(acc, sources); }
-        else if (ev.type === "reset") { acc = ""; el.querySelector(".body").innerHTML = '<span class="muted">fixing the reply language...</span>'; }
+        else if (ev.type === "reset") { acc = ""; el.querySelector(".body").innerHTML = '<span class="muted">checking the answer against your documents...</span>'; }
         else if (ev.type === "retry") { retried = true; }
         else if (ev.type === "warning" || ev.type === "info") addNote(el, ev.message, false);
         else if (ev.type === "citations") { el._cit = ev; if (ev.invalid_removed && ev.invalid_removed.length) addNote(el, "Removed citation(s) that pointed to no source: " + ev.invalid_removed.join(", "), false);
@@ -159,21 +159,31 @@ $("#input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shift
 $("#newChat").onclick = newConv;
 $("#delConv").onclick = async () => { if (state.cid && confirm("Delete this chat?")) { await api("/conversations/" + state.cid, { method: "DELETE" }); state.cid = null; $("#messages").innerHTML = ""; await loadConvs(); } };
 $("#convTitle").onchange = async () => { if (state.cid) { await api("/conversations/" + state.cid, { method: "PATCH", body: { title: $("#convTitle").value || "New chat" } }); loadConvs(); } };
-for (const id of ["selLang", "selScript", "chkKb"]) $("#" + id).onchange = async () => {
+for (const id of ["selLang", "selScript"]) $("#" + id).onchange = async () => {
   if (!state.cid) return;
-  await api("/conversations/" + state.cid, { method: "PATCH", body: { response_language: $("#selLang").value === "auto" ? "" : $("#selLang").value, script_preference: $("#selScript").value, kb_enabled: $("#chkKb").checked } }); };
+  await api("/conversations/" + state.cid, { method: "PATCH", body: { response_language: $("#selLang").value === "auto" ? "" : $("#selLang").value, script_preference: $("#selScript").value, kb_enabled: true } }); };
 $("#selLang").innerHTML = LANGS.map(([c, n]) => `<option value="${c}">${n}</option>`).join("");
 
 /* ---------- knowledge base ---------- */
 function renderDocSelect(docs) {
+  state.docs = docs;
   const sel = $("#selDoc");
-  if (!sel) return;
   const prev = sel.value;
   const ready = docs.filter(d => d.status === "ready");
-  sel.innerHTML = '<option value="">-- Select a document --</option>' +
-    ready.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("");
+  sel.innerHTML = '<option value="">All my documents</option>' + ready.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("");
   if (prev && ready.some(d => String(d.id) === prev)) sel.value = prev;
   else if (ready.length === 1) sel.value = String(ready[0].id);
+  showEmpty();
+}
+function showEmpty() {
+  const box = $("#emptyState"), has = state.docs.some(d => d.status === "ready"), busy = state.docs.some(d => d.status === "processing");
+  box.hidden = has;
+  if (!has) box.innerHTML = busy ? "<h3>Reading your document...</h3><p class='muted'>This can take a minute for long or scanned files.</p>"
+    : "<h3>Upload a document to start</h3><p class='muted'>Drop a PDF, Word, PowerPoint or text file here (or click <b>+ Add document</b>). Then ask questions in Tamil, Hindi, English or any Indian language. I answer only from your document.</p>";
+}
+async function refreshDocs() {
+  try { const docs = await api("/rag/documents"); renderDocSelect(docs);
+    clearTimeout(state.docPoll); if (docs.some(d => d.status === "processing")) state.docPoll = setTimeout(refreshDocs, 1500); } catch (e) {}
 }
 
 async function loadKb() {
@@ -201,8 +211,11 @@ async function upload(files) {
     try { const r = await fetch("/rag/documents?filename=" + encodeURIComponent(f.name), { method: "POST", body: f });
       if (!r.ok) { const j = await r.json().catch(() => ({})); alert(f.name + ": " + (j.detail || r.statusText)); } } catch (e) { alert(f.name + ": " + e.message); }
   }
-  loadKb();
+  loadKb(); refreshDocs();
 }
+$("#chatFile").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
+["dragover", "dragenter"].forEach(t => $("#view-chat").addEventListener(t, e => e.preventDefault()));
+$("#view-chat").addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) upload([...e.dataTransfer.files]); });
 const drop = $("#drop");
 ["dragover", "dragenter"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
@@ -210,7 +223,7 @@ drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
 $("#fileInput").onchange = e => upload([...e.target.files]);
 
 /* ---------- settings ---------- */
-const FIELDS = [["model","Chat model (Ollama name)","text"],["num_ctx","Context window (tokens)","number"],["num_predict","Max reply length (tokens)","number"],
+const FIELDS = [["strict_documents","Answer only from my documents","checkbox"],["model","Chat model (Ollama name)","text"],["num_ctx","Context window (tokens)","number"],["num_predict","Max reply length (tokens)","number"],
   ["temperature","Temperature","number"],["embed_model","Embedding model (auto, none, hash-ngram, bge-m3 ...)","text"],["rag_top_k","Passages sent to the model","number"],
   ["rag_rewrite","Rewrite questions for search","select:auto,always,never"],["rag_min_dense","'Not found' threshold (0 = automatic)","number"],["fewshot_k","Thanglish examples per prompt","number"],
   ["check_response","Check reply language and retry once","checkbox"],["tesseract_cmd","Tesseract path (blank = automatic)","text"],["ocr_langs","OCR languages","text"],["system_prompt","System prompt","textarea"]];
@@ -232,4 +245,4 @@ async function health() {
   try { const h = await api("/health"); b.textContent = h.status === "ok" ? "ready" : "check setup"; b.className = "badge " + (h.status === "ok" ? "ok" : "bad"); b.title = h.hint || ("model " + h.model); }
   catch { b.textContent = "offline"; b.className = "badge bad"; }
 }
-health(); setInterval(health, 15000); loadConvs();
+health(); setInterval(health, 15000); loadConvs().then(refreshDocs);

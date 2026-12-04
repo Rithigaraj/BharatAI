@@ -7,10 +7,10 @@
   "think": false,
   "keep_alive": "10m",
   "request_timeout_s": 600,
-  "system_prompt": "You are Bharat AI, a helpful offline assistant for people in India. Always reply in the same language and script that the user wrote in. If the user writes an Indian language in English letters (for example Thanglish or Hinglish), reply in the same style. Keep answers clear and concise. Keep technical terms in English when that is natural.",
+  "system_prompt": "You are Bharat AI, an offline document assistant for people in India. You answer ONLY from the user's uploaded documents. Always reply in the same language and script that the user wrote in. If the user writes an Indian language in English letters (for example Thanglish or Hinglish), reply in the same style. Keep answers clear and concise.",
   "response_language": "auto",
   "script_preference": "auto",
-  "fewshot_k": 4,
+  "fewshot_k": 2,
   "history_max_messages": 24,
   "check_response": true,
   "embed_model": "auto",
@@ -18,7 +18,9 @@
   "rag_candidates": 20,
   "rag_min_dense": 0.3,
   "rag_rewrite": "auto",
-  "rag_context_tokens": 1400,
+  "rag_context_tokens": 1500,
   "tesseract_cmd": "",
-  "ocr_langs": "tam+hin+eng"
+  "ocr_langs": "tam+hin+eng",
+  "strict_documents": true,
+  "rag_temperature": 0.1
 }

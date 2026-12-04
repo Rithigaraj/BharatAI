@@ -34,6 +34,26 @@ app.include_router(rag_api.router)          # Part 5: knowledge base
 app.include_router(extras.router)           # Part 7: optional transliteration / translation / speech
 
 
+@app.on_event("startup")
+def _startup() -> None:
+    """Documents left 'processing' by a crash or a closed window would stay stuck forever: mark them failed."""
+    import threading
+    from .memory.db import get_db, tx
+    con = get_db()
+    with tx() as c:
+        c.execute("UPDATE documents SET status='failed', error='Processing was interrupted. Delete this file and "
+                  "upload it again.' WHERE status='processing'")
+    # warm up the embedder / fill missing vectors in the background (never blocks the UI)
+    def warm():
+        try:
+            from .core.settings import get_settings
+            from .rag import embeddings
+            embeddings.embed_missing(get_settings())
+        except Exception:
+            pass
+    threading.Thread(target=warm, daemon=True).start()
+
+
 def _frontend_dir() -> Path | None:
     env = os.environ.get("BHARAT_FRONTEND")
     cands = [Path(env)] if env else []

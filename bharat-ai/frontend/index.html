@@ -13,7 +13,7 @@
     <button id="newChat" class="primary">+ New chat</button>
     <nav class="tabs">
       <button data-view="chat" class="tab active">Chat</button>
-      <button data-view="kb" class="tab">Knowledge base</button>
+      <button data-view="kb" class="tab">Documents</button>
       <button data-view="settings" class="tab">Settings</button>
     </nav>
     <div id="convList" class="list"></div>
@@ -34,15 +34,16 @@
             <option value="roman">English letters</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="chkKb" checked> Use my documents</label>
         <label>Document
-          <select id="selDoc"><option value="">-- Select a document --</option></select>
+          <select id="selDoc"><option value="">All my documents</option></select>
         </label>
+        <label class="link addDoc">+ Add document<input id="chatFile" type="file" multiple accept=".pdf,.pptx,.docx,.txt,.md" hidden></label>
         <button id="delConv" class="ghost" title="Delete this chat">Delete</button>
       </header>
+      <div id="emptyState" class="empty" hidden></div>
       <div id="messages"></div>
       <footer class="composer">
-        <textarea id="input" rows="2" placeholder="Type your question in any language... (Enter to send, Shift+Enter for a new line)"></textarea>
+        <textarea id="input" rows="2" placeholder="Ask a question about your document in any language... (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-btns">
           <button id="send" class="primary">Send</button>
           <button id="stop" class="ghost" style="display:none">Stop</button>

@@ -23,6 +23,7 @@ from ..lang.detect import detect
 from ..lang.normalizer import normalize_for_detection
 from ..lang.router import RoutePlan, compose_system_prompt, route
 from ..memory import conversations as conv
+from ..rag.answer import NOT_FOUND_TOKEN
 
 StreamFn = Callable[[Settings, dict], AsyncIterator[dict]]
 
@@ -131,11 +132,17 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
 
     # ---- optional knowledge-base context (Part 5C) ----
     use_kb = opts.use_kb if opts.use_kb is not None else bool(c.get("kb_enabled"))
+    strict = bool(s.strict_documents) and retriever is not None     # document-only mode
+    if strict:
+        use_kb = True                                                # the documents are not optional
     rag = None
     if use_kb and retriever is not None:
         try:
             rag = await retriever(latest, history, c, opts)
-        except Exception as e:  # retrieval problems must not kill the chat
+        except Exception as e:
+            if strict:                                               # never answer from general knowledge instead
+                yield {"type": "error", "message": f"Could not search your documents: {e}"}
+                return
             yield {"type": "warning", "message": f"Knowledge base search failed: {e}"}
         if rag is not None:
             yield {"type": "sources", "sources": rag.sources_for_ui(), "rewrite": rag.rewrite,
@@ -153,6 +160,8 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
     prefix = rag.user_block() if rag is not None else ""
     retried, final_text, final_stats, check = False, "", None, None
     retry_note = ""
+    if rag is not None and opts.temperature is None:
+        opts.temperature = s.rag_temperature                        # stay close to the sources
     for attempt in (1, 2):
         messages, dropped = build_prompt_messages(s, plan, history, extra_system=extra, retry_note=retry_note,
                                                   user_prefix=prefix)
@@ -178,19 +187,23 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
         retry_note = retry_instruction(plan, check)
 
     text = clean_reply(final_text)
-    if not check.ok:
+    if not check.ok and not (rag is not None and text.strip().upper().startswith(NOT_FOUND_TOKEN)):
         yield {"type": "warning", "message": f"Reply may not be in {plan.target_label}: {check.message}"}
     if dropped:
         yield {"type": "info", "message": f"{dropped} older message(s) were left out to fit the context window."}
     if rag is not None:
-        text, report = rag.finish(text)
-        if report.get("not_found"):  # the model said NOT_FOUND: replace with the localized message
+        text, report = rag.finish(text, strict=strict)
+        if report.get("not_found"):  # the model said NOT_FOUND (or the guard fired): localized message
             text = rag.not_found_message(plan)
+            yield {"type": "reset"}
+            yield {"type": "token", "text": text}
         yield {"type": "citations", **report}
     if not text:
         yield {"type": "error", "message": "The model returned an empty reply."}
         return
     meta = {"route": plan.to_dict(), "check": check.to_dict(), "retried": retried}
+    if rag is not None and report.get("not_found"):
+        meta["not_found"] = True
     if rag is not None:
         meta["sources"] = rag.sources_for_ui()
         meta["citations"] = report

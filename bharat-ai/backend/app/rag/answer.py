@@ -40,6 +40,24 @@ NOT_FOUND_MSG = {
     "as": "আপোনাৰ নথিপত্ৰত ইয়াৰ উত্তৰ মই বিচাৰি নাপালোঁ।",
 }
 
+# Shown when the knowledge base is empty (document-only mode: the assistant never answers from general knowledge).
+NO_DOCS_MSG = {
+    "en": "Please upload a document first (Documents tab). I only answer from your documents.",
+    "ta": "முதலில் ஒரு ஆவணத்தைப் பதிவேற்றவும் (Documents tab). நான் உங்கள் ஆவணங்களிலிருந்து மட்டுமே பதில் சொல்வேன்.",
+    "ta-roman": "Mudhalil oru document upload pannunga (Documents tab). Naan ungal documents-la irundhu mattum dhaan answer pannuven.",
+    "hi": "कृपया पहले एक दस्तावेज़ अपलोड करें (Documents tab)। मैं केवल आपके दस्तावेज़ों से उत्तर देता हूँ।",
+    "hi-roman": "Pehle ek document upload kijiye (Documents tab). Main sirf aapke documents se hi jawab deta hoon.",
+    "te": "దయచేసి ముందుగా ఒక పత్రాన్ని అప్‌లోడ్ చేయండి (Documents tab). నేను మీ పత్రాల నుండి మాత్రమే సమాధానం ఇస్తాను.",
+    "kn": "ದಯವಿಟ್ಟು ಮೊದಲು ಒಂದು ದಾಖಲೆಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ (Documents tab). ನಾನು ನಿಮ್ಮ ದಾಖಲೆಗಳಿಂದ ಮಾತ್ರ ಉತ್ತರಿಸುತ್ತೇನೆ.",
+    "ml": "ആദ്യം ഒരു രേഖ അപ്‌ലോഡ് ചെയ്യുക (Documents tab). ഞാൻ നിങ്ങളുടെ രേഖകളിൽ നിന്ന് മാത്രമേ ഉത്തരം നൽകൂ.",
+    "bn": "অনুগ্রহ করে আগে একটি নথি আপলোড করুন (Documents tab)। আমি শুধু আপনার নথি থেকে উত্তর দিই।",
+    "mr": "कृपया आधी एक दस्तऐवज अपलोड करा (Documents tab). मी फक्त तुमच्या दस्तऐवजांतून उत्तर देतो.",
+    "gu": "કૃપા કરીને પહેલા એક દસ્તાવેજ અપલોડ કરો (Documents tab). હું ફક્ત તમારા દસ્તાવેજોમાંથી જ જવાબ આપું છું.",
+    "pa": "ਕਿਰਪਾ ਕਰਕੇ ਪਹਿਲਾਂ ਇੱਕ ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ (Documents tab)। ਮੈਂ ਸਿਰਫ਼ ਤੁਹਾਡੇ ਦਸਤਾਵੇਜ਼ਾਂ ਵਿੱਚੋਂ ਹੀ ਜਵਾਬ ਦਿੰਦਾ ਹਾਂ।",
+    "or": "ଦୟାକରି ପ୍ରଥମେ ଗୋଟିଏ ଦଲିଲ ଅପଲୋଡ୍ କରନ୍ତୁ (Documents tab)। ମୁଁ କେବଳ ଆପଣଙ୍କ ଦଲିଲରୁ ଉତ୍ତର ଦିଏ।",
+    "as": "অনুগ্ৰহ কৰি প্ৰথমে এখন নথি আপলোড কৰক (Documents tab)। মই কেৱল আপোনাৰ নথিৰ পৰাই উত্তৰ দিওঁ।",
+}
+
 # cosine thresholds depend on the embedding model: unrelated texts score ~0.4 with bge-m3 but ~0.05 with hash-ngram.
 # Starting points only. Run `python eval\rag_eval.py --calibrate` to get a value for YOUR documents.
 DEFAULT_MIN_COS = {"hash-ngram": 0.16, "bge-m3": 0.50, "embeddinggemma": 0.50, "qwen3-embedding:0.6b": 0.45,
@@ -52,7 +70,8 @@ REWRITE_SYSTEM = (
     "standalone = the question rewritten so it makes sense without the chat history (resolve words like it/that/this). "
     "native = the question written in the NATIVE SCRIPT of the language (for example Tamil script if the user wrote "
     "Tamil in English letters). english = the question in English. keywords = 3 to 8 important search words, in "
-    "the native script when the language is Indian, plus English if useful."
+    "the native script when the language is Indian, plus English if useful. If the user message names the language "
+    "of the documents, also add \"document\" = the question translated into that language (native script)."
 )
 
 _PRONOUN_HINT = re.compile(r"\b(it|its|that|this|those|these|they|them|he|she|his|her|iska|uska|woh|yeh|athu|idhu|"
@@ -60,7 +79,7 @@ _PRONOUN_HINT = re.compile(r"\b(it|its|that|this|those|these|they|them|he|she|hi
 
 
 # ---------------------------------------------------------------- query rewrite
-def should_rewrite(s: Settings, question: str, history: list[dict]) -> bool:
+def should_rewrite(s: Settings, question: str, history: list[dict], doc_langs: list[str] | None = None) -> bool:
     if s.rag_rewrite == "never":
         return False
     if s.rag_rewrite == "always":
@@ -68,6 +87,10 @@ def should_rewrite(s: Settings, question: str, history: list[dict]) -> bool:
     d = detect(question)
     if d.style == "romanized":          # e.g. Thanglish question about a Tamil-script document
         return True
+    if doc_langs and d.language not in ("und", "en") and d.language not in doc_langs[:2]:
+        return True                     # e.g. Hindi question about an English document: search in the document's language
+    if doc_langs and d.language == "en" and doc_langs[0] not in ("en", "und"):
+        return True                     # English question about a Tamil/Hindi/... document
     prior_users = [m for m in history if m["role"] == "user"][:-1]
     return bool(prior_users) and (len(question.split()) <= 6 or bool(_PRONOUN_HINT.search(question)))
 
@@ -89,7 +112,7 @@ def parse_rewrite(raw: str) -> dict:
     if not isinstance(d, dict):
         return {}
     out = {}
-    for k in ("standalone", "native", "english"):
+    for k in ("standalone", "native", "english", "document"):
         v = d.get(k)
         if isinstance(v, str) and 2 <= len(v.strip()) <= 400:
             out[k] = v.strip()
@@ -101,11 +124,13 @@ def parse_rewrite(raw: str) -> dict:
     return out
 
 
-def rewrite_query(s: Settings, question: str, history: list[dict]) -> dict:
+def rewrite_query(s: Settings, question: str, history: list[dict], doc_lang_names: list[str] | None = None) -> dict:
     """One short model call (blocking). Failure is never fatal: returns {} and the original question is used."""
     ctx = [m for m in history if m["role"] in ("user", "assistant")][-5:-1]
     convo = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in ctx)
     user = (f"Chat so far:\n{convo}\n\n" if convo else "") + f"Latest question: {question}"
+    if doc_lang_names:
+        user += f"\n\nThe documents are written in: {', '.join(doc_lang_names)}."
     body = build_payload(s, [{"role": "system", "content": REWRITE_SYSTEM}, {"role": "user", "content": user}],
                          stream=True, num_predict=220, temperature=0.0, use_system_prompt=False)
     body["format"] = "json"
@@ -116,8 +141,8 @@ def rewrite_query(s: Settings, question: str, history: list[dict]) -> dict:
     return parse_rewrite(text)
 
 
-def search_queries(question: str, rw: dict, limit: int = 4) -> list[str]:
-    qs = [question, rw.get("standalone", ""), rw.get("native", ""), rw.get("english", ""),
+def search_queries(question: str, rw: dict, limit: int = 5) -> list[str]:
+    qs = [question, rw.get("standalone", ""), rw.get("document", ""), rw.get("native", ""), rw.get("english", ""),
           " ".join(rw.get("keywords", []))]
     seen, out = set(), []
     for q in qs:
@@ -223,7 +248,7 @@ def validate_citations(answer: str, sources: list[dict], texts: list[str]) -> tu
             continue
         if not refs:
             uncited += 1
-            continue
+            refs = list(range(1, n + 1))        # no citation: judge the sentence against ALL sources
         usable = [r - 1 for r in refs if same_script[r - 1]]
         if not usable:
             continue  # cross-script: cannot compare words, numbers were still checked above
@@ -252,6 +277,8 @@ class RagContext:
     why: str
     sources: list = field(default_factory=list)      # [{n, chunk_id, doc_id, doc, page_start, page_end, text, kind}]
     refused_by_model: bool = False
+    no_documents: bool = False
+    summary: bool = False
 
     def sources_for_ui(self) -> list[dict]:
         out = []
@@ -263,11 +290,12 @@ class RagContext:
         return out
 
     def not_found_message(self, plan: RoutePlan) -> str:
+        table = NO_DOCS_MSG if self.no_documents else NOT_FOUND_MSG
         if plan.style == "thanglish":
-            return NOT_FOUND_MSG["ta-roman"]
+            return table["ta-roman"]
         if plan.style == "hinglish":
-            return NOT_FOUND_MSG["hi-roman"]
-        return NOT_FOUND_MSG.get(plan.target_language, NOT_FOUND_MSG["en"])
+            return table["hi-roman"]
+        return table.get(plan.target_language, table["en"])
 
     def system_block(self) -> str:
         return (
@@ -278,6 +306,8 @@ class RagContext:
             f"- If the sources do not contain the answer, reply with exactly {NOT_FOUND_TOKEN} and nothing else.\n"
             "- Never use outside knowledge, never invent facts, names, numbers or page numbers.\n"
             "- Copy numbers, dates and names exactly as they appear in the sources.\n"
+            "- The sources may be written in a different language than your answer: translate the facts into the "
+            "answer language, but keep names, numbers, dates and technical terms exactly as in the sources.\n"
             "- Keep the answer short. Answer in the language and style you were told to use above."
         )
 
@@ -286,24 +316,37 @@ class RagContext:
         for s in self.sources:
             pg = f"page {s['page_start']}" if s["page_start"] == s["page_end"] else f"pages {s['page_start']}-{s['page_end']}"
             parts.append(f"[{s['n']}] ({s['doc']}, {pg})\n{s['text']}")
-        return "Sources:\n\n" + "\n\n".join(parts)
+        head = "Sources:\n\n"
+        if self.summary:
+            head = ("Sources (excerpts taken from across the document, in order). Summarize only what these excerpts "
+                    "say.\n\n")
+        return head + "\n\n".join(parts)
 
-    def finish(self, text: str) -> tuple[str, dict]:
+    def finish(self, text: str, strict: bool = False) -> tuple[str, dict]:
         t = text.strip()
-        if t.upper().startswith(NOT_FOUND_TOKEN):
+        if t.upper().startswith(NOT_FOUND_TOKEN) or NOT_FOUND_TOKEN in t.upper()[:60]:
             self.refused_by_model = True
             return "", {"not_found": True, "by": "model"}  # caller substitutes the localized message
         fixed, report = validate_citations(t, self.sources, [s["text"] for s in self.sources])
         report["not_found"] = False
+        if strict and not self.summary:
+            # Grounding guard: a sentence-level check against the sources. Refuse only on clear evidence that the
+            # model ignored the documents (nothing it said overlaps with them and the numbers are not in them).
+            checked = report.get("checkable_sentences") or 0
+            if checked >= 1 and report.get("support_rate") == 0.0 and (
+                    report.get("no_citations") or checked >= 2 or report.get("number_mismatches")):
+                return "", {**report, "not_found": True, "by": "guard"}
         return fixed, report
 
 
-def build_context(s: Settings, question: str, rw: dict, ret: retrieval.Retrieved, queries: list[str]) -> RagContext:
+def build_context(s: Settings, question: str, rw: dict, ret: retrieval.Retrieved, queries: list[str], *,
+                  budget: int | None = None, max_sources: int | None = None) -> RagContext:
     found, why = decide_found(s, ret, queries)
     ctx = RagContext(question, queries, rw, ret, found, why)
-    budget = s.rag_context_tokens
+    budget = budget or s.rag_context_tokens
+    max_sources = max_sources or s.rag_top_k
     for h in ret.hits:
-        if len(ctx.sources) >= s.rag_top_k:
+        if len(ctx.sources) >= max_sources:
             break
         tk = estimate_tokens(h.text) + 12
         text = h.text
@@ -320,7 +363,10 @@ def build_context(s: Settings, question: str, rw: dict, ret: retrieval.Retrieved
 
 
 _SUMMARY_RE = re.compile(
-    r"\b(summari[sz]e|summary|overview|tl;?dr|gist|key\s+points|main\s+points)\b",
+    r"\b(summari[sz]e|summary|overview|tl;?dr|gist|key\s+points|main\s+points|what\s+is\s+this\s+(?:document|pdf|file)\s+about|"
+    r"saaransh|sarans|sankshep|surukkam|surukkama|surukki|sollu\s+document)\b"
+    r"|சுருக்க|சுருக்கி|सारांश|संक्षेप|सार\s+बताओ|సారాంశం|సంక్షిప్త|ಸಾರಾಂಶ|ಸಂಕ್ಷಿಪ್ತ|സംഗ്രഹം|ചുരുക്ക|সারাংশ|সংক্ষেপ|"
+    r"સારાંશ|સંક્ષિપ્ત|ਸਾਰ\b|ਸੰਖੇਪ|ସାରାଂଶ|ସଂକ୍ଷିପ୍ତ|সাৰাংশ",
     re.I,
 )
 
@@ -329,57 +375,77 @@ def _is_summary_request(question: str) -> bool:
     return bool(_SUMMARY_RE.search(question or ""))
 
 
-def _summary_retrieved(s: Settings, doc_ids: list[int] | None) -> retrieval.Retrieved:
+def _ready_doc_ids(doc_ids: list[int] | None) -> list[int]:
     from ..memory.db import get_db
     con = get_db()
-    limit = max(s.rag_top_k + 4, 8)
     if doc_ids:
         ph = ",".join("?" * len(doc_ids))
-        rows = con.execute(
-            f"SELECT c.id, c.document_id, d.name AS doc_name, c.page_start, c.page_end, c.text, c.kind "
-            f"FROM chunks c JOIN documents d ON d.id=c.document_id "
-            f"WHERE d.status='ready' AND c.document_id IN ({ph}) "
-            f"ORDER BY c.document_id, c.ord LIMIT ?",
-            (*doc_ids, limit),
-        ).fetchall()
+        rows = con.execute(f"SELECT id FROM documents WHERE status='ready' AND n_chunks>0 AND id IN ({ph})", doc_ids)
     else:
+        rows = con.execute("SELECT id FROM documents WHERE status='ready' AND n_chunks>0")
+    return [r[0] for r in rows]
+
+
+def _doc_languages(doc_ids: list[int]) -> list[str]:
+    """Languages of the chunks of these documents, most common first (e.g. ['ta', 'en'])."""
+    from ..memory.db import get_db
+    if not doc_ids:
+        return []
+    ph = ",".join("?" * len(doc_ids))
+    rows = get_db().execute(f"SELECT lang, COUNT(*) n FROM chunks WHERE document_id IN ({ph}) AND lang IS NOT NULL "
+                            f"GROUP BY lang ORDER BY n DESC", doc_ids).fetchall()
+    return [r[0] for r in rows if r[0] and r[0] != "und"]
+
+
+def _summary_retrieved(s: Settings, doc_ids: list[int] | None, max_chunks: int = 8) -> retrieval.Retrieved:
+    """Excerpts spread evenly over the whole document (start, middle, end) so a summary is not just page 1."""
+    from ..memory.db import get_db
+    ids = _ready_doc_ids(doc_ids)
+    if not ids:
+        return retrieval.Retrieved(hits=[], model=None)
+    con = get_db()
+    per_doc = max(2, max_chunks // len(ids))
+    hits = []
+    for did in ids[:max_chunks]:
         rows = con.execute(
             "SELECT c.id, c.document_id, d.name AS doc_name, c.page_start, c.page_end, c.text, c.kind "
-            "FROM chunks c JOIN documents d ON d.id=c.document_id "
-            "WHERE d.status='ready' ORDER BY c.document_id, c.ord LIMIT ?",
-            (limit,),
-        ).fetchall()
-    hits = [
-        retrieval.Hit(
-            chunk_id=r["id"],
-            document_id=r["document_id"],
-            doc_name=r["doc_name"],
-            page_start=r["page_start"],
-            page_end=r["page_end"],
-            text=r["text"],
-            kind=r["kind"],
-            score=1.0,
-            dense_score=1.0,
-            bm25_score=1.0,
-        )
-        for r in rows
-    ]
-    return retrieval.Retrieved(hits=hits, embed_model=None, total_chunks=len(hits), notes=[])
+            "FROM chunks c JOIN documents d ON d.id=c.document_id WHERE c.document_id=? AND c.kind='text' "
+            "ORDER BY c.ord", (did,)).fetchall()
+        if not rows:
+            continue
+        if len(rows) > per_doc:
+            step = (len(rows) - 1) / (per_doc - 1)
+            rows = [rows[i] for i in sorted({round(k * step) for k in range(per_doc)})]
+        for r in rows:
+            hits.append(retrieval.Hit(r["id"], r["document_id"], r["doc_name"], r["page_start"], r["page_end"],
+                                      r["text"], r["kind"], 1.0))
+    return retrieval.Retrieved(hits=hits, model=None)
 
 
 def make_retriever(s: Settings):
     """Async callable for chat_service.run_chat(retriever=...)."""
     async def retriever(question: str, history: list[dict], conv: dict, opts) -> RagContext:
-        doc_ids = opts.doc_ids if opts is not None else None
+        requested = opts.doc_ids if opts is not None else None
+        ready = await asyncio.to_thread(_ready_doc_ids, requested)
+        if not ready:                                   # nothing to answer from: never fall back to general knowledge
+            ctx = RagContext(question, [question], {}, retrieval.Retrieved(hits=[], model=None), False,
+                             "no documents", no_documents=True)
+            return ctx
         if _is_summary_request(question):
-            ret = await asyncio.to_thread(_summary_retrieved, s, doc_ids)
+            ret = await asyncio.to_thread(_summary_retrieved, s, ready)
             if ret.hits:
-                ctx = build_context(s, question, {}, ret, [question])
-                ctx.found = True
-                ctx.reason = "summary"
+                ctx = build_context(s, question, {}, ret, [question], budget=int(s.rag_context_tokens * 1.4),
+                                    max_sources=6)
+                ctx.found, ctx.why, ctx.summary = True, "summary request", True
                 return ctx
-        rw = await asyncio.to_thread(rewrite_query, s, question, history) if should_rewrite(s, question, history) else {}
+        from ..lang.scripts import LANG_NAME
+        doc_langs = await asyncio.to_thread(_doc_languages, ready)
+        if should_rewrite(s, question, history, doc_langs):
+            names = [LANG_NAME.get(c, c) for c in doc_langs[:2]]
+            rw = await asyncio.to_thread(rewrite_query, s, question, history, names)
+        else:
+            rw = {}
         queries = search_queries(question, rw)
-        ret = await asyncio.to_thread(retrieval.search, s, queries, top_k=s.rag_top_k + 2, doc_ids=doc_ids)
+        ret = await asyncio.to_thread(retrieval.search, s, queries, top_k=s.rag_top_k + 2, doc_ids=ready)
         return build_context(s, question, rw, ret, queries)
     return retriever

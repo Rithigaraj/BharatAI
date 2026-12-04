@@ -117,12 +117,25 @@ def test_model_says_not_found_gets_localized_message():
     assert ev[-1]["type"] == "done" and ev[-1]["final_text"] == answer.NOT_FOUND_MSG["ta"]
 
 
-def test_kb_off_means_plain_chat():
+def test_kb_off_still_uses_documents_in_strict_mode():
+    """Document-only mode: even a chat created with kb_enabled=False is answered from the documents."""
     c = conv.create_conversation(kb_enabled=False)
     model = fake("Sure, here is a general answer about loans.")
     ev = run(c["id"], "Who is eligible for the farm loan waiver?", model)
+    assert "sources" in [e["type"] for e in ev]
+    assert model.calls[0]["messages"][-1]["content"].startswith("Sources:")
+
+
+def test_plain_chat_only_when_strict_is_off():
+    c = conv.create_conversation(kb_enabled=False)
+    model = fake("Sure, here is a general answer about loans.")
+    loose = Settings(embed_model="hash-ngram", rag_rewrite="never", strict_documents=False)
+
+    async def go():
+        return [e async for e in run_chat(loose, c["id"], "Who is eligible for the farm loan waiver?", ChatOptions(),
+                                          stream_fn=model, retriever=answer.make_retriever(loose))]
+    ev = asyncio.run(go())
     assert "sources" not in [e["type"] for e in ev]
-    assert not model.calls[0]["messages"][-1]["content"].startswith("Sources:")
 
 
 def test_context_budget_limits_sources():

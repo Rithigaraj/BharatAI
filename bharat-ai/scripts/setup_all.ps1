@@ -7,7 +7,7 @@ if (-not (Test-Path $Py)) { Write-Host "Creating virtual environment..."; python
 & $Py -m pip install --upgrade pip
 & $Py -m pip install -r (Join-Path $Root "requirements-dev.txt")
 if ($LASTEXITCODE -ne 0) {
-  Write-Host "A package failed to install. If it is fasttext-wheel, the rest still works: remove that line from requirements.txt and run again." -ForegroundColor Yellow
+  Write-Host "A package failed to install. If it is fasttext-wheel, the rest still works: it is optional (requirements-optional.txt) and run again." -ForegroundColor Yellow
 }
 
 Write-Host "`n--- Ollama ---"

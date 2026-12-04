@@ -36,13 +36,21 @@ def build_messages(s: Settings, messages: list[dict], use_system_prompt: bool = 
     return msgs
 
 
+THINKING_FAMILIES = ("qwen3", "deepseek-r1", "gpt-oss", "magistral", "qwq", "gemma4", "qwen3.5")
+
+
+def _supports_think(model: str) -> bool:
+    m = (model or "").lower()
+    return any(f in m for f in THINKING_FAMILIES)
+
+
 def build_payload(s: Settings, messages: list[dict], *, model: str | None = None, stream: bool = True,
                   num_predict: int | None = None, temperature: float | None = None,
                   use_system_prompt: bool = True) -> dict:
-    return {
-        "model": model or s.model,
+    name = model or s.model
+    payload = {
+        "model": name,
         "stream": stream,
-        "think": s.think,
         "keep_alive": s.keep_alive,
         "messages": build_messages(s, messages, use_system_prompt),
         "options": {
@@ -51,6 +59,10 @@ def build_payload(s: Settings, messages: list[dict], *, model: str | None = None
             "temperature": s.temperature if temperature is None else temperature,
         },
     }
+    # qwen2.5 and most other models have no 'think' switch: sending it costs an error and a retry on every call
+    if s.think or _supports_think(name):
+        payload["think"] = bool(s.think)
+    return payload
 
 
 def make_stats(final: dict, ttft: float | None, total: float, model: str) -> dict:
