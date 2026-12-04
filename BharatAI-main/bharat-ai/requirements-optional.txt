@@ -1,0 +1,2 @@
+# Optional: better language detection. Needs a C++ compiler on Windows, so it is NOT required.
+fasttext-wheel
