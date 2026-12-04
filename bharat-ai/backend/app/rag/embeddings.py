@@ -12,13 +12,20 @@ embed_missing() (or POST /rag/reindex) to fill in the new model's vectors.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
+from pathlib import Path
 
 import numpy as np
 import requests
 
+try:
+    import faiss  # type: ignore
+except Exception:  # pragma: no cover - optional dependency / env-specific
+    faiss = None
+
 from ..core.settings import Settings
-from ..memory.db import get_db, tx
+from ..memory.db import data_dir, get_db, tx
 from .textproc import normalize_token_text
 
 HASH_MODEL = "hash-ngram"
@@ -156,12 +163,112 @@ def embed_document(doc_id: int, s: Settings, progress=None) -> dict:
     return embed_missing(s, None, doc_id, progress)
 
 
-# ---------------------------------------------------------------- in-memory matrix for dense search
-_matrix_cache: dict = {"model": None, "ids": None, "mat": None, "n": -1}
+# ---------------------------------------------------------------- in-memory matrix / FAISS index for dense search
+_matrix_cache: dict = {"model": None, "ids": None, "mat": None, "n": -1, "docs": None}
+_faiss_cache: dict = {"model": None, "n": -1, "index": None}
 
 
 def invalidate_cache() -> None:
-    _matrix_cache.update(model=None, ids=None, mat=None, n=-1)
+    _matrix_cache.update(model=None, ids=None, mat=None, n=-1, docs=None)
+    _faiss_cache.update(model=None, n=-1, index=None)
+
+
+def _faiss_paths(model: str) -> tuple[Path, Path]:
+    safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in model)[:80] or "model"
+    base = data_dir() / "faiss"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / f"{safe}.index", base / f"{safe}.meta.json"
+
+
+def _build_faiss_index(model: str):
+    if faiss is None:
+        return None
+    rows = get_db().execute("SELECT v.chunk_id, v.vec, v.dim FROM chunk_vectors v WHERE v.model=? ORDER BY v.chunk_id",
+                            (model,)).fetchall()
+    if not rows:
+        return None
+    dim = int(rows[0]["dim"])
+    rows = [r for r in rows if int(r["dim"]) == dim]
+    if not rows:
+        return None
+    mat = np.vstack([np.frombuffer(r["vec"], dtype=np.float32).copy() for r in rows]).astype(np.float32)
+    # Ensure normalized for cosine similarity via inner product
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    mat = mat / norms
+    ids = np.array([int(r["chunk_id"]) for r in rows], dtype=np.int64)
+    index = faiss.IndexIDMap2(faiss.IndexFlatIP(dim))
+    index.add_with_ids(mat, ids)
+    try:
+        ipath, mpath = _faiss_paths(model)
+        faiss.write_index(index, str(ipath))
+        mpath.write_text(json.dumps({"model": model, "dim": dim, "n": int(index.ntotal)}), encoding="utf-8")
+    except Exception:
+        pass
+    return index
+
+
+def load_faiss_index(model: str):
+    """Load or build a FAISS index for model vectors. Returns None when FAISS unavailable/no vectors."""
+    if faiss is None:
+        return None
+    n = get_db().execute("SELECT COUNT(*) FROM chunk_vectors WHERE model=?", (model,)).fetchone()[0]
+    if _faiss_cache.get("model") == model and _faiss_cache.get("n") == n and _faiss_cache.get("index") is not None:
+        return _faiss_cache["index"]
+    # Try loading persisted index if count matches
+    ipath, mpath = _faiss_paths(model)
+    index = None
+    try:
+        if ipath.exists() and mpath.exists():
+            meta = json.loads(mpath.read_text(encoding="utf-8"))
+            if int(meta.get("n", -1)) == int(n) and meta.get("model") == model:
+                index = faiss.read_index(str(ipath))
+                if hasattr(index, "ntotal") and int(index.ntotal) != int(n):
+                    index = None
+    except Exception:
+        index = None
+    if index is None:
+        index = _build_faiss_index(model)
+    _faiss_cache.update(model=model, n=n, index=index)
+    return index
+
+
+def faiss_search(model: str, query_vec: np.ndarray, top_k: int, doc_ids: list[int] | None = None) -> list[tuple[int, float]]:
+    """Dense search using FAISS. Returns [(chunk_id, cosine_score), ...] or [] on fallback."""
+    index = load_faiss_index(model)
+    if index is None or not top_k:
+        return []
+    q = np.asarray(query_vec, dtype=np.float32).reshape(1, -1).copy()
+    norm = float(np.linalg.norm(q))
+    if norm:
+        q /= norm
+    # Overfetch when filtering by doc_ids, then filter.
+    k = min(max(top_k * (8 if doc_ids else 1), top_k), int(index.ntotal) or top_k)
+    try:
+        scores, ids = index.search(q, k)
+    except Exception:
+        return []
+    allowed = set(int(d) for d in doc_ids) if doc_ids else None
+    out: list[tuple[int, float]] = []
+    if allowed is not None:
+        # Need doc_id mapping for chunk ids; query DB once for candidate ids.
+        cand = [int(i) for i in ids[0].tolist() if i != -1]
+        if cand:
+            ph = ",".join("?" * len(cand))
+            rows = get_db().execute(f"SELECT id, document_id FROM chunks WHERE id IN ({ph})", cand).fetchall()
+            doc_by_chunk = {int(r["id"]): int(r["document_id"]) for r in rows}
+        else:
+            doc_by_chunk = {}
+    for cid, sc in zip(ids[0].tolist(), scores[0].tolist()):
+        if cid == -1:
+            continue
+        cid = int(cid)
+        if allowed is not None and doc_by_chunk.get(cid) not in allowed:
+            continue
+        out.append((cid, float(sc)))
+        if len(out) >= top_k:
+            break
+    return out
 
 
 def load_matrix(model: str, doc_ids: list[int] | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

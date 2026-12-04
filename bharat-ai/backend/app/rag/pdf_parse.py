@@ -162,6 +162,20 @@ def page_font_names(page) -> list[str]:
     return [n for n in dict.fromkeys(names) if n]
 
 
+def _fitz_page_fonts(page) -> list[str]:
+    names: list[str] = []
+    try:
+        for f in page.get_fonts(full=True) or []:
+            base = f[3] if len(f) > 3 else ""
+            name = f[4] if len(f) > 4 else ""
+            for v in (base, name):
+                if v:
+                    names.append(str(v))
+    except Exception:
+        pass
+    return [n for n in dict.fromkeys(names) if n]
+
+
 def _ocr_lang_hint(fonts: list[str]) -> str | None:
     for n in fonts:
         low = n.lower()
@@ -205,20 +219,58 @@ def _plumber_text_and_tables(plumber_pdf, idx: int, want_tables: bool):
 # ---------------------------------------------------------------- main entry
 def parse_pdf(path: str, *, ocr: OcrEngine | None = None, use_ocr: bool = True, extract_tables: bool = True,
               progress: Callable[[str, int, int], None] | None = None) -> ParseResult:
+    fitz_doc = None
+    reader = None
+    n = 0
+    # Primary extractor: PyMuPDF (Phase 1). Fallback: pypdf.
     try:
-        from pypdf import PdfReader
-    except ImportError as e:
-        raise ParseError("Python package 'pypdf' is not installed (pip install pypdf)") from e
-    try:
-        reader = PdfReader(path)
-        if reader.is_encrypted and not reader.decrypt(""):
-            raise ParseError("This PDF is password protected.")
-        n = len(reader.pages)
-    except ParseError:
-        raise
-    except Exception as e:
-        raise ParseError(f"Cannot read this PDF: {e}") from e
+        import fitz  # PyMuPDF
+    except Exception:
+        fitz = None  # type: ignore
+    if fitz is not None:
+        try:
+            fitz_doc = fitz.open(path)
+            if fitz_doc.is_encrypted and not fitz_doc.authenticate(""):
+                fitz_doc.close()
+                raise ParseError("This PDF is password protected.")
+            n = fitz_doc.page_count
+        except ParseError:
+            raise
+        except Exception as e:
+            if fitz_doc is not None:
+                try:
+                    fitz_doc.close()
+                except Exception:
+                    pass
+                fitz_doc = None
+            # fall back to pypdf for open errors that may be fitz-specific
+            try:
+                from pypdf import PdfReader
+                reader = PdfReader(path)
+                if reader.is_encrypted and not reader.decrypt(""):
+                    raise ParseError("This PDF is password protected.")
+                n = len(reader.pages)
+            except ParseError:
+                raise
+            except Exception as e2:
+                raise ParseError(f"Cannot read this PDF: {e2}") from e2
+    else:
+        try:
+            from pypdf import PdfReader
+        except ImportError as e:
+            raise ParseError("Python package 'pypdf' is not installed (pip install pypdf)") from e
+        try:
+            reader = PdfReader(path)
+            if reader.is_encrypted and not reader.decrypt(""):
+                raise ParseError("This PDF is password protected.")
+            n = len(reader.pages)
+        except ParseError:
+            raise
+        except Exception as e:
+            raise ParseError(f"Cannot read this PDF: {e}") from e
     if n == 0:
+        if fitz_doc is not None:
+            fitz_doc.close()
         raise ParseError("The PDF has no pages.")
 
     plumber = None
@@ -239,13 +291,22 @@ def parse_pdf(path: str, *, ocr: OcrEngine | None = None, use_ocr: bool = True, 
         for i in range(n):
             if progress:
                 progress("parse", i, n)
-            rp = reader.pages[i]
+            rp = reader.pages[i] if reader is not None and i < len(reader.pages) else None
+            fp = fitz_doc[i] if fitz_doc is not None else None
             pr = PageResult(page_no=i + 1)
             try:
-                text = rp.extract_text() or ""
+                if fp is not None:
+                    text = fp.get_text("text") or ""
+                elif rp is not None:
+                    text = rp.extract_text() or ""
+                else:
+                    text = ""
             except Exception as e:
                 text, pr.note = "", f"text layer failed: {e}"
-            pr.fonts = page_font_names(rp)
+            if fp is not None:
+                pr.fonts = _fitz_page_fonts(fp)
+            elif rp is not None:
+                pr.fonts = page_font_names(rp)
             leg = detect_legacy(pr.fonts, text)
             pr.legacy, pr.legacy_reason = leg.is_legacy, leg.reason
             pr.quality = page_quality(text)
@@ -293,6 +354,11 @@ def parse_pdf(path: str, *, ocr: OcrEngine | None = None, use_ocr: bool = True, 
         if plumber is not None:
             try:
                 plumber.close()
+            except Exception:
+                pass
+        if fitz_doc is not None:
+            try:
+                fitz_doc.close()
             except Exception:
                 pass
     return ParseResult(pages, n, ocr.langs if ocr and ocr.available else [], bool(ocr and ocr.available), warnings)

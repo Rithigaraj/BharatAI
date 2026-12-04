@@ -140,11 +140,45 @@ def test_unsupported_and_bad_files(tmp_path=None):
     did, new = ingest.register(str(bad))
     out = ingest.process(did, str(bad), S, embed=False)
     assert out["status"] == "failed"
+    assert "Cannot read this PDF" in (out.get("error") or "") or get_db().execute("SELECT status,error FROM documents WHERE id=?", (did,)).fetchone()["status"] == "failed"
     assert get_db().execute("SELECT status,error FROM documents WHERE id=?", (did,)).fetchone()["status"] == "failed"
     txt = Path(D) / "n.txt"
     txt.write_text("The council meets on the first Monday of every month at ten in the morning.\n\n" * 20, encoding="utf-8")
     r = ingest.ingest_file(str(txt), S)
     assert r["status"] == "ready"
+
+
+def test_pymupdf_primary_extraction_and_page_numbers():
+    import fitz  # PyMuPDF must be installed for Phase 1
+    assert fitz.__version__
+    r = parse_pdf(DIGITAL, ocr=None, use_ocr=False)
+    assert r.n_pages == 6
+    assert [p.page_no for p in r.pages] == [1, 2, 3, 4, 5, 6]
+    assert all(p.method == "text" for p in r.pages)
+    assert any("loan waiver" in p.text.lower() for p in r.pages)
+
+
+def test_empty_scanned_pdf_detected_without_ocr():
+    # scanned.pdf has no text layer; without OCR it should be marked empty/skipped, not silently ready with content
+    r = parse_pdf(SCAN, ocr=None, use_ocr=False)
+    assert r.n_pages == 2
+    assert all(p.method in ("empty", "skipped") for p in r.pages)
+    assert any("OCR is not available" in w or "no readable text layer" in w for w in r.warnings)
+
+
+def test_duplicate_prevention_same_bytes():
+    p = Path(D) / "dup.pdf"
+    p.write_bytes(Path(DIGITAL).read_bytes())
+    # Ensure clean state even if an earlier test left the same content behind.
+    existing = get_db().execute("SELECT id FROM documents WHERE sha256=?", (ingest.sha256_file(str(p)),)).fetchone()
+    if existing:
+        ingest.delete_document(existing["id"])
+    r1 = ingest.ingest_file(str(p), S, embed=False)
+    r2 = ingest.ingest_file(str(p), S, embed=False)
+    assert r1["status"] == "ready"
+    assert r2["status"] == "duplicate"
+    assert r1["document_id"] == r2["document_id"]
+    ingest.delete_document(r1["document_id"])
 
 
 from envguard import isolate  # noqa: E402

@@ -77,10 +77,17 @@ def keyword_search(query: str, limit: int, doc_ids: list[int] | None = None) -> 
 
 def dense_search(s: Settings, model: str, query: str, limit: int, doc_ids: list[int] | None = None
                  ) -> list[tuple[int, float]]:
+    qv = embeddings.embed_query(s, model, query)
+    # Phase 2: FAISS primary vector index (Option A), numpy/SQLite fallback.
+    try:
+        faiss_hits = embeddings.faiss_search(model, qv, limit, doc_ids)
+    except Exception:
+        faiss_hits = []
+    if faiss_hits:
+        return faiss_hits
     ids, mat, _ = embeddings.load_matrix(model, doc_ids)
     if not len(ids):
         return []
-    qv = embeddings.embed_query(s, model, query)
     if qv.shape[0] != mat.shape[1]:
         return []
     sims = mat @ qv
@@ -150,6 +157,8 @@ def search(s: Settings, queries: list[str] | str, *, top_k: int | None = None, d
     notes: list[str] = []
     if model is not None:
         model = _usable_model(s, model, doc_ids, notes)
+    if model is not None and getattr(embeddings, "faiss", None) is not None:
+        notes.append("vector index: faiss")
     rankings: list[list[int]] = []
     bm25_best: dict[int, tuple[int, float]] = {}
     dense_best: dict[int, tuple[int, float]] = {}

@@ -208,8 +208,12 @@ async function showDoc(id) {
 }
 async function upload(files) {
   for (const f of files) {
-    try { const r = await fetch("/rag/documents?filename=" + encodeURIComponent(f.name), { method: "POST", body: f });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(f.name + ": " + (j.detail || r.statusText)); } } catch (e) { alert(f.name + ": " + e.message); }
+    try {
+      const r = await fetch("/rag/documents?filename=" + encodeURIComponent(f.name), { method: "POST", body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(f.name + ": " + (j.detail || r.statusText)); continue; }
+      if (j.status === "duplicate") { alert(f.name + ": " + (j.message || "This file is already in the knowledge base.")); continue; }
+    } catch (e) { alert(f.name + ": " + e.message); }
   }
   loadKb(); refreshDocs();
 }
