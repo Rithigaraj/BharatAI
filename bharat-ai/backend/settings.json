@@ -21,6 +21,6 @@
   "rag_context_tokens": 1500,
   "tesseract_cmd": "",
   "ocr_langs": "tam+hin+eng",
-  "strict_documents": true,
+  "strict_documents": "hybrid",
   "rag_temperature": 0.1
 }

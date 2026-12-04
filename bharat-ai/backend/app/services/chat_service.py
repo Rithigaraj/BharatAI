@@ -132,9 +132,11 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
 
     # ---- optional knowledge-base context (Part 5C) ----
     use_kb = opts.use_kb if opts.use_kb is not None else bool(c.get("kb_enabled"))
-    strict = bool(s.strict_documents) and retriever is not None     # document-only mode
-    if strict:
-        use_kb = True                                                # the documents are not optional
+    doc_mode = str(getattr(s, "strict_documents", "strict")).lower()
+    strict = doc_mode == "strict" and retriever is not None
+    hybrid = doc_mode == "hybrid" and retriever is not None
+    if strict or hybrid:
+        use_kb = True                                                # try documents first in strict/hybrid modes
     rag = None
     if use_kb and retriever is not None:
         try:
@@ -144,17 +146,21 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
                 yield {"type": "error", "message": f"Could not search your documents: {e}"}
                 return
             yield {"type": "warning", "message": f"Knowledge base search failed: {e}"}
+            rag = None
         if rag is not None:
             yield {"type": "sources", "sources": rag.sources_for_ui(), "rewrite": rag.rewrite,
                    "found": rag.found}
-            if not rag.found:  # honest refusal, no model call
-                text = rag.not_found_message(plan)
-                conv.add_message(cid, "assistant", text, json.dumps({"route": plan.to_dict(), "not_found": True},
-                                                                    ensure_ascii=False))
-                yield {"type": "token", "text": text}
-                yield {"type": "done", "stats": {"model": None, "note": "not found in knowledge base"},
-                       "not_found": True}
-                return
+            if not rag.found:
+                if strict:  # honest refusal, no model call
+                    text = rag.not_found_message(plan)
+                    conv.add_message(cid, "assistant", text, json.dumps({"route": plan.to_dict(), "not_found": True},
+                                                                        ensure_ascii=False))
+                    yield {"type": "token", "text": text}
+                    yield {"type": "done", "stats": {"model": None, "note": "not found in knowledge base"},
+                           "not_found": True}
+                    return
+                # hybrid/off: fall back to general multilingual chat when documents don't contain the answer
+                rag = None
 
     extra = rag.system_block() if rag is not None else ""
     prefix = rag.user_block() if rag is not None else ""
@@ -185,6 +191,9 @@ async def run_chat(s: Settings, cid: str, user_text: str, opts: ChatOptions | No
         yield {"type": "retry", "reason": check.reason, "message": check.message}
         yield {"type": "reset"}
         retry_note = retry_instruction(plan, check)
+        # A lower temperature makes small models follow the language/script instruction more reliably.
+        if check.reason in {"wrong-script", "wrong-language", "replied-in-english"}:
+            opts.temperature = 0.1 if plan.style == "native" else 0.2
 
     text = clean_reply(final_text)
     if not check.ok and not (rag is not None and text.strip().upper().startswith(NOT_FOUND_TOKEN)):

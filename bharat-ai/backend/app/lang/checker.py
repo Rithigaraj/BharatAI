@@ -51,7 +51,10 @@ def early_script_check(plan: RoutePlan, text: str) -> CheckResult:
     got = {"latin_share": round(latin / total, 2), "native_share": round(native / total, 2)}
     if plan.style == "native":
         want = c.get(plan.target_script, 0)
-        if want / total < 0.5:
+        latin = c.get("Latin", 0)
+        # Allow mixed answers (technical terms, citations, code names) as long as the
+        # target script is clearly present. Only fail when the reply is mostly Latin / wrong script.
+        if want / total < 0.35 or (want < 20 and want < latin):
             return CheckResult(False, "wrong-script", f"expected {plan.target_script} script", exp, got)
     elif plan.style in ("english", "thanglish", "hinglish", "romanized"):
         if native / total > 0.5:
@@ -100,9 +103,11 @@ def check_reply(plan: RoutePlan, text: str) -> CheckResult:
 def retry_instruction(plan: RoutePlan, result: CheckResult) -> str:
     """Extra system text for the single retry."""
     if plan.style == "native":
-        return (f"IMPORTANT: your previous answer was not in {plan.target_label}. Write the whole answer in "
-                f"{plan.target_label} using {plan.target_script} script. Do not use another language.")
+        return (f"IMPORTANT: Your previous answer was not written in {plan.target_label}. "
+                f"Rewrite the ENTIRE answer in {plan.target_label} using {plan.target_script} script. "
+                f"Do not use English sentences. You may keep short technical terms, code, names, and numbers in English/Latin when needed, "
+                f"but every sentence and explanation must be in {plan.target_script} script.")
     if plan.style == "english":
-        return "IMPORTANT: your previous answer was not in English. Write the whole answer in English."
-    return (f"IMPORTANT: your previous answer was not in {plan.target_label}. Write the whole answer in "
+        return "IMPORTANT: Your previous answer was not in English. Write the whole answer in English."
+    return (f"IMPORTANT: Your previous answer was not in {plan.target_label}. Write the whole answer in "
             f"{plan.target_label} using English letters only (no native script, no plain English sentences).")

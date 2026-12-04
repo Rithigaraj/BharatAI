@@ -223,12 +223,14 @@ drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
 $("#fileInput").onchange = e => upload([...e.target.files]);
 
 /* ---------- settings ---------- */
-const FIELDS = [["strict_documents","Answer only from my documents","checkbox"],["model","Chat model (Ollama name)","text"],["num_ctx","Context window (tokens)","number"],["num_predict","Max reply length (tokens)","number"],
+const FIELDS = [["strict_documents","Document mode (strict=docs only, hybrid=docs+general, off=general)","select:strict,hybrid,off"],["model","Chat model (Ollama name)","text"],["num_ctx","Context window (tokens)","number"],["num_predict","Max reply length (tokens)","number"],
   ["temperature","Temperature","number"],["embed_model","Embedding model (auto, none, hash-ngram, bge-m3 ...)","text"],["rag_top_k","Passages sent to the model","number"],
   ["rag_rewrite","Rewrite questions for search","select:auto,always,never"],["rag_min_dense","'Not found' threshold (0 = automatic)","number"],["fewshot_k","Thanglish examples per prompt","number"],
   ["check_response","Check reply language and retry once","checkbox"],["tesseract_cmd","Tesseract path (blank = automatic)","text"],["ocr_langs","OCR languages","text"],["system_prompt","System prompt","textarea"]];
 async function loadSettings() {
   const s = await api("/settings");
+  if (s.strict_documents === true) s.strict_documents = "strict";
+  if (s.strict_documents === false) s.strict_documents = "off";
   $("#settingsForm").innerHTML = FIELDS.map(([k, label, type]) => {
     let inp; if (type === "textarea") inp = `<textarea name="${k}" rows="5">${esc(s[k])}</textarea>`;
     else if (type === "checkbox") inp = `<input type="checkbox" name="${k}" ${s[k] ? "checked" : ""}>`;

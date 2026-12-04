@@ -46,8 +46,11 @@ class Settings:
     fewshot_k: int = 4                       # Thanglish examples per prompt (each costs prompt tokens on CPU)
     history_max_messages: int = 24
     check_response: bool = True              # wrong-language detection + one retry
-    # ---- Document-only mode (the assistant answers ONLY from uploaded documents) ----
-    strict_documents: bool = True            # True: never answer from general knowledge; refuse when the documents do not say
+    # ---- Document mode ----
+    # strict: answer only from uploaded documents; refuse when not found.
+    # hybrid: use documents when relevant; fall back to general multilingual chat when not found/no docs.
+    # off: general chat only (do not force document grounding).
+    strict_documents: str | bool = "strict"
     rag_temperature: float = 0.1             # low = sticks to the sources (used for document answers)
     # ---- Part 5: RAG ----
     embed_model: str = "auto"                # auto | none | an Ollama embedding model (bge-m3, nomic-embed-text ...)
@@ -95,7 +98,17 @@ def _validate(s: Settings) -> Settings:
         raise ValueError("rag_min_dense must be between 0 and 1")
     if not (0 <= float(s.rag_temperature) <= 2):
         raise ValueError("rag_temperature must be between 0 and 2")
-    s.strict_documents = bool(s.strict_documents)
+    sd = s.strict_documents
+    if sd is True:
+        sd = "strict"
+    elif sd is False:
+        sd = "off"
+    sd = str(sd).strip().lower()
+    if sd == "both":
+        sd = "hybrid"
+    if sd not in ("strict", "hybrid", "off"):
+        raise ValueError("strict_documents must be strict, hybrid, off, true, or false")
+    s.strict_documents = sd
     s.rag_temperature = float(s.rag_temperature)
     s.num_ctx, s.num_predict = int(s.num_ctx), int(s.num_predict)
     s.fewshot_k, s.rag_top_k = int(s.fewshot_k), int(s.rag_top_k)
